@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# UGC Video Generator
 
-## Getting Started
+A Next.js app that submits product details to an n8n workflow and generates a UGC-style video using Google Gemini + Veo-002.
 
-First, run the development server:
+## How it works
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+1. User fills in the form (product name, creator name, avatar description, product photo, video setting)
+2. App POSTs `multipart/form-data` to the n8n webhook
+3. n8n: analyzes the product photo (Gemini), writes a UGC script, generates the video (Veo-002), uploads to Google Drive
+4. App receives the response with a Google Drive download link (~2–3 min)
+
+## Setup
+
+### 1. n8n workflow
+
+Import `ugc-video-generator-workflow.json` (in the repo root) into your n8n instance.
+
+**Before activating, complete these steps:**
+
+- **Add Google Drive credentials** in n8n (`Credentials → New → Google Drive OAuth2`), then replace `REPLACE_WITH_YOUR_GOOGLE_DRIVE_CREDENTIAL_ID` in the `Upload to Google Drive` node with your credential ID.
+- Activate the workflow.
+- Copy the production webhook URL: `https://YOUR_N8N_INSTANCE/webhook/ugc-video-generator`
+- For local testing, use the test URL: `https://YOUR_N8N_INSTANCE/webhook-test/ugc-video-generator`
+
+### 2. Environment variables
+
+Edit `.env.local`:
+```
+NEXT_PUBLIC_N8N_WEBHOOK_URL=https://YOUR_N8N_INSTANCE/webhook/ugc-video-generator
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 3. Run locally
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Open [http://localhost:3000](http://localhost:3000).
 
-## Learn More
+### 4. Deploy to Vercel
 
-To learn more about Next.js, take a look at the following resources:
+Push this directory to a GitHub repo. Connect the repo in Vercel and add the environment variable `NEXT_PUBLIC_N8N_WEBHOOK_URL` in the Vercel dashboard. Vercel auto-deploys on every push.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Webhook I/O contract
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+**Request** (`multipart/form-data` POST):
+| Field | Type | Description |
+|---|---|---|
+| `product` | string | Product name |
+| `name` | string | Creator name |
+| `avatar` | string | Text description of creator's appearance |
+| `productPhotos` | file | Product image (JPG/PNG) |
+| `videoSetting` | string | Scene description |
 
-## Deploy on Vercel
+**Response** (JSON):
+```json
+{
+  "product": "AirPods Pro",
+  "creator": "Sarah",
+  "script": "Hey everyone...",
+  "videoUrl": "https://drive.google.com/uc?id=...",
+  "videoViewUrl": "https://drive.google.com/file/d/.../view",
+  "videoGenerated": true,
+  "generatedAt": "2026-05-19T..."
+}
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Notes
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Video generation takes ~2–3 minutes. Keep the browser tab open.
+- The 5-minute fetch timeout in the app matches n8n's default webhook execution timeout. If Veo takes longer, check your Google Drive directly for the uploaded file.
+- n8n also logs each submission to the Baserow `ugc video requests` table for your records.

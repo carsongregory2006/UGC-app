@@ -1,65 +1,126 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
+import UGCForm, { FormFields } from "@/components/UGCForm";
+import ProcessingState from "@/components/ProcessingState";
+import VideoResult, { VideoData } from "@/components/VideoResult";
+
+type AppState = "idle" | "processing" | "done" | "error";
 
 export default function Home() {
+  const [state, setState] = useState<AppState>("idle");
+  const [result, setResult] = useState<VideoData | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string>("");
+
+  async function handleSubmit(fields: FormFields) {
+    setState("processing");
+    setErrorMsg("");
+
+    const body = new FormData();
+    body.append("product", fields.product);
+    body.append("name", fields.name);
+    body.append("avatar", fields.avatar);
+    body.append("videoSetting", fields.videoSetting);
+    if (fields.productPhotos) {
+      body.append("productPhotos", fields.productPhotos);
+    }
+
+    const webhookUrl = process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL;
+    if (!webhookUrl) {
+      setErrorMsg("Webhook URL not configured. Set NEXT_PUBLIC_N8N_WEBHOOK_URL in .env.local");
+      setState("error");
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5 * 60 * 1000);
+
+    try {
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        body,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeout);
+
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`n8n returned ${res.status}${text ? `: ${text}` : ""}`);
+      }
+
+      const data = await res.json();
+      setResult(data);
+      setState("done");
+    } catch (err) {
+      clearTimeout(timeout);
+      if (err instanceof Error && err.name === "AbortError") {
+        setErrorMsg("Request timed out after 5 minutes. The video may still be generating — check your Google Drive.");
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : "Something went wrong");
+      }
+      setState("error");
+    }
+  }
+
+  function reset() {
+    setState("idle");
+    setResult(null);
+    setErrorMsg("");
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <>
+      <div className="bg-zinc-900 text-white">
+        <div className="mx-auto max-w-xl px-6 py-8 sm:py-10">
+          <p className="mb-2 text-xs font-semibold tracking-widest text-zinc-500 uppercase">
+            UGC Studio
+          </p>
+          <h1 className="text-2xl font-bold tracking-tight">
+            UGC Video Generator
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="mt-1.5 text-sm text-zinc-400 leading-relaxed">
+            Fill in your product details and we&apos;ll generate a UGC-style video using AI.
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </div>
+
+      <main className="mx-auto max-w-xl px-4 py-8 sm:py-10">
+        <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="p-6 sm:p-8">
+            {state === "idle" && (
+              <UGCForm onSubmit={handleSubmit} />
+            )}
+
+            {state === "processing" && (
+              <ProcessingState />
+            )}
+
+            {state === "done" && result && (
+              <VideoResult data={result} onReset={reset} />
+            )}
+
+            {state === "error" && (
+              <div className="flex flex-col gap-4">
+                <div className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-100 dark:border-red-900/40 px-4 py-4">
+                  <p className="text-sm font-semibold text-red-800 dark:text-red-300">Generation failed</p>
+                  <p className="mt-1 text-sm text-red-600 dark:text-red-400 leading-relaxed">{errorMsg}</p>
+                </div>
+                <button
+                  onClick={reset}
+                  className="rounded-xl border border-zinc-200 dark:border-zinc-700 px-5 py-2.5 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+          </div>
         </div>
+
+        <p className="mt-6 text-center text-xs text-zinc-400 dark:text-zinc-600">
+          Powered by Veo &amp; n8n
+        </p>
       </main>
-    </div>
+    </>
   );
 }
