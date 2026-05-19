@@ -25,12 +25,7 @@ export default function Home() {
       body.append("productPhotos", fields.productPhotos);
     }
 
-    const webhookUrl = process.env.NEXT_PUBLIC_N8N_WEBHOOK_URL;
-    if (!webhookUrl) {
-      setErrorMsg("Webhook URL not configured. Set NEXT_PUBLIC_N8N_WEBHOOK_URL in .env.local");
-      setState("error");
-      return;
-    }
+    const webhookUrl = "https://cgcutsss.app.n8n.cloud/webhook/ugc-video-generator";
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5 * 60 * 1000);
